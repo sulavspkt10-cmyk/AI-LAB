@@ -1,0 +1,27 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.key
+secrets/
+.streamlit/secrets.toml
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Python caches and generated files
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# Local development files
+.DS_Store
+Thumbs.db

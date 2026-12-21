@@ -1,0 +1,37 @@
+[
+  {
+    "id": "math-001",
+    "category": "Mathematics",
+    "prompt": "What is 7 multiplied by 8? Reply with only the number.",
+    "expected_answer": "56",
+    "evaluation_method": "normalized_exact_match"
+  },
+  {
+    "id": "knowledge-001",
+    "category": "General knowledge",
+    "prompt": "What is the capital of Nepal? Reply with only the city name.",
+    "expected_answer": "Kathmandu",
+    "evaluation_method": "normalized_exact_match"
+  },
+  {
+    "id": "programming-001",
+    "category": "Programming",
+    "prompt": "In Python, what keyword begins a function definition? Reply with only the keyword.",
+    "expected_answer": "def",
+    "evaluation_method": "normalized_exact_match"
+  },
+  {
+    "id": "logic-001",
+    "category": "Logical reasoning",
+    "prompt": "All squares are rectangles. Is every square a rectangle? Reply with only yes or no.",
+    "expected_answer": "yes",
+    "evaluation_method": "normalized_exact_match"
+  },
+  {
+    "id": "networking-001",
+    "category": "Networking",
+    "prompt": "What protocol translates domain names to IP addresses? Reply with only its acronym.",
+    "expected_answer": "DNS",
+    "evaluation_method": "normalized_exact_match"
+  }
+]
