@@ -17,5 +17,6 @@ navigation = st.navigation([
     st.Page("lab_pages/manual.py", title="Manual Evaluation", icon="📝"),
     st.Page("lab_pages/history.py", title="Experiment History", icon="🗂️"),
     st.Page("lab_pages/document_intelligence.py", title="Document Intelligence", icon="📄"),
+    st.Page("lab_pages/rag_benchmarking.py", title="RAG Benchmarking"),
 ])
 navigation.run()

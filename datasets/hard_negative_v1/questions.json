@@ -1,0 +1,709 @@
+[
+  {
+    "id": "hn01",
+    "question": "What is Northbridge's annual BSc Data Systems tuition for 2025 entry?",
+    "answerable": true,
+    "expected_answer": "7600 crowns",
+    "relevant_passages": [
+      "ug25"
+    ],
+    "hard_negative_passages": [
+      "ug24",
+      "pg25",
+      "south25",
+      "ug26"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {
+      "ug25": "annual tuition is 7600 crowns"
+    },
+    "hard_negative_reason": "Other entry years, degree levels or institutions."
+  },
+  {
+    "id": "hn02",
+    "question": "What is Northbridge's annual MSc Data Systems tuition for 2025 entry?",
+    "answerable": true,
+    "expected_answer": "11400 crowns",
+    "relevant_passages": [
+      "pg25"
+    ],
+    "hard_negative_passages": [
+      "ug25",
+      "south25"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {
+      "pg25": "annual tuition is 11400 crowns"
+    },
+    "hard_negative_reason": "Other degree levels or institutions."
+  },
+  {
+    "id": "hn03",
+    "question": "When do Northbridge BSc Data Systems applications close for 2024 entry?",
+    "answerable": true,
+    "expected_answer": "15 June 2024",
+    "relevant_passages": [
+      "ug24"
+    ],
+    "hard_negative_passages": [
+      "ug25",
+      "ug26"
+    ],
+    "category": "temporal",
+    "difficulty": "hard",
+    "evidence": {
+      "ug24": "Applications close on 15 June 2024"
+    },
+    "hard_negative_reason": "Other entry years."
+  },
+  {
+    "id": "hn04",
+    "question": "When do Northbridge BSc Data Systems applications close for 2025 entry?",
+    "answerable": true,
+    "expected_answer": "20 June 2025",
+    "relevant_passages": [
+      "ug25"
+    ],
+    "hard_negative_passages": [
+      "ug24",
+      "pg25",
+      "south25"
+    ],
+    "category": "temporal",
+    "difficulty": "hard",
+    "evidence": {
+      "ug25": "Applications close on 20 June 2025"
+    },
+    "hard_negative_reason": "Other year, level or institution."
+  },
+  {
+    "id": "hn05",
+    "question": "When do Northbridge MSc Data Systems applications close for 2025 entry?",
+    "answerable": true,
+    "expected_answer": "10 May 2025",
+    "relevant_passages": [
+      "pg25"
+    ],
+    "hard_negative_passages": [
+      "ug25",
+      "south25"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {
+      "pg25": "Applications close on 10 May 2025"
+    },
+    "hard_negative_reason": "Undergraduate deadlines."
+  },
+  {
+    "id": "hn06",
+    "question": "What mathematics grade is needed for Southbridge BSc Data Systems in 2025?",
+    "answerable": true,
+    "expected_answer": "Grade C",
+    "relevant_passages": [
+      "south25"
+    ],
+    "hard_negative_passages": [
+      "ug25"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {
+      "south25": "mathematics grade C"
+    },
+    "hard_negative_reason": "Northbridge has a different requirement."
+  },
+  {
+    "id": "hn07",
+    "question": "Is prior employment required for Northbridge BSc Data Systems applicants entering in 2025?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "ug25"
+    ],
+    "hard_negative_passages": [
+      "pg25"
+    ],
+    "category": "negation",
+    "difficulty": "hard",
+    "evidence": {
+      "ug25": "Prior employment is not required"
+    },
+    "hard_negative_reason": "Employment is required for a different degree level."
+  },
+  {
+    "id": "hn08",
+    "question": "How much relevant employment is required for Northbridge MSc Data Systems entry in 2025?",
+    "answerable": true,
+    "expected_answer": "Two years",
+    "relevant_passages": [
+      "pg25"
+    ],
+    "hard_negative_passages": [
+      "ug25"
+    ],
+    "category": "eligibility",
+    "difficulty": "hard",
+    "evidence": {
+      "pg25": "two years of relevant employment"
+    },
+    "hard_negative_reason": "The undergraduate rule does not apply."
+  },
+  {
+    "id": "hn09",
+    "question": "Can a part-time undergraduate receive Northbridge's Cedar grant in 2025?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "grantug"
+    ],
+    "hard_negative_passages": [
+      "merit"
+    ],
+    "category": "negation",
+    "difficulty": "hard",
+    "evidence": {
+      "grantug": "part-time undergraduates are explicitly excluded"
+    },
+    "hard_negative_reason": "Merit is a different award."
+  },
+  {
+    "id": "hn10",
+    "question": "Can a taught postgraduate receive the Cedar Research grant in 2025?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "grantpg"
+    ],
+    "hard_negative_passages": [
+      "merit"
+    ],
+    "category": "negation",
+    "difficulty": "hard",
+    "evidence": {
+      "grantpg": "Taught postgraduate students and undergraduates are explicitly excluded"
+    },
+    "hard_negative_reason": "Merit is a different award."
+  },
+  {
+    "id": "hn11",
+    "question": "How much is the 2025 Cedar grant for an eligible Northbridge undergraduate?",
+    "answerable": true,
+    "expected_answer": "1200 crowns",
+    "relevant_passages": [
+      "grantug"
+    ],
+    "hard_negative_passages": [
+      "grantpg",
+      "merit"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {
+      "grantug": "Cedar grant of 1200 crowns"
+    },
+    "hard_negative_reason": "Different awards."
+  },
+  {
+    "id": "hn12",
+    "question": "How much is the 2025 Cedar Research grant for an eligible Northbridge researcher?",
+    "answerable": true,
+    "expected_answer": "2400 crowns",
+    "relevant_passages": [
+      "grantpg"
+    ],
+    "hard_negative_passages": [
+      "grantug",
+      "merit"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {
+      "grantpg": "Cedar Research grant of 2400 crowns"
+    },
+    "hard_negative_reason": "Different awards."
+  },
+  {
+    "id": "hn13",
+    "question": "What refund does a Northbridge undergraduate get when withdrawing before teaching starts in 2025?",
+    "answerable": true,
+    "expected_answer": "80 percent",
+    "relevant_passages": [
+      "refundug"
+    ],
+    "hard_negative_passages": [
+      "refundpg"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {
+      "refundug": "80 percent tuition refund"
+    },
+    "hard_negative_reason": "The postgraduate percentage does not apply."
+  },
+  {
+    "id": "hn14",
+    "question": "What refund does a Northbridge postgraduate get when withdrawing before teaching starts in 2025?",
+    "answerable": true,
+    "expected_answer": "60 percent",
+    "relevant_passages": [
+      "refundpg"
+    ],
+    "hard_negative_passages": [
+      "refundug"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {
+      "refundpg": "60 percent tuition refund"
+    },
+    "hard_negative_reason": "The undergraduate percentage does not apply."
+  },
+  {
+    "id": "hn15",
+    "question": "Can a Northbridge postgraduate book Elm Hall in 2025?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "housingug"
+    ],
+    "hard_negative_passages": [
+      "housingpg"
+    ],
+    "category": "negation",
+    "difficulty": "hard",
+    "evidence": {
+      "housingug": "Postgraduate students cannot book Elm Hall"
+    },
+    "hard_negative_reason": "Elm Court is a different building."
+  },
+  {
+    "id": "hn16",
+    "question": "What is the weekly rent at Northbridge's Elm Court in 2025?",
+    "answerable": true,
+    "expected_answer": "130 crowns",
+    "relevant_passages": [
+      "housingpg"
+    ],
+    "hard_negative_passages": [
+      "housingug"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {
+      "housingpg": "Rent is 130 crowns per week"
+    },
+    "hard_negative_reason": "Elm Hall is a different building."
+  },
+  {
+    "id": "hn17",
+    "question": "How many books may a Northbridge undergraduate borrow in 2025?",
+    "answerable": true,
+    "expected_answer": "Six",
+    "relevant_passages": [
+      "library"
+    ],
+    "hard_negative_passages": [
+      "housingug"
+    ],
+    "category": "numerical",
+    "difficulty": "medium",
+    "evidence": {
+      "library": "Undergraduates may borrow six books"
+    },
+    "hard_negative_reason": "Housing has an overlapping student group but no loan rule."
+  },
+  {
+    "id": "hn18",
+    "question": "How long may a Northbridge postgraduate borrow books in 2025?",
+    "answerable": true,
+    "expected_answer": "Twenty-eight days",
+    "relevant_passages": [
+      "library"
+    ],
+    "hard_negative_passages": [
+      "refundpg"
+    ],
+    "category": "numerical",
+    "difficulty": "medium",
+    "evidence": {
+      "library": "Postgraduates may borrow twelve books for twenty-eight days"
+    },
+    "hard_negative_reason": "Withdrawal policy has an overlapping student group but no loan duration."
+  },
+  {
+    "id": "hn19",
+    "question": "Does library induction satisfy Northbridge robotics laboratory safety requirements in 2025?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "lab"
+    ],
+    "hard_negative_passages": [
+      "induction"
+    ],
+    "category": "technical",
+    "difficulty": "hard",
+    "evidence": {
+      "lab": "Library induction does not satisfy laboratory safety requirements"
+    },
+    "hard_negative_reason": "Journal access training does not establish laboratory permission."
+  },
+  {
+    "id": "hn20",
+    "question": "Which Northbridge induction activates remote journal access in 2025?",
+    "answerable": true,
+    "expected_answer": "Library induction",
+    "relevant_passages": [
+      "induction"
+    ],
+    "hard_negative_passages": [
+      "lab"
+    ],
+    "category": "semantic",
+    "difficulty": "hard",
+    "evidence": {
+      "induction": "Completing it activates remote journal access"
+    },
+    "hard_negative_reason": "Safety training governs laboratory use."
+  },
+  {
+    "id": "hn21",
+    "question": "What is the Cobalt release 3 API cache time to live in seconds?",
+    "answerable": true,
+    "expected_answer": "300 seconds",
+    "relevant_passages": [
+      "cachettl"
+    ],
+    "hard_negative_passages": [
+      "netttl",
+      "cacheold"
+    ],
+    "category": "technical",
+    "difficulty": "hard",
+    "evidence": {
+      "cachettl": "cache time to live is 300 seconds"
+    },
+    "hard_negative_reason": "Network TTL uses hops and release 2 is superseded."
+  },
+  {
+    "id": "hn22",
+    "question": "What initial packet hop limit does Cobalt release 3 use?",
+    "answerable": true,
+    "expected_answer": "64 hops",
+    "relevant_passages": [
+      "netttl"
+    ],
+    "hard_negative_passages": [
+      "cachettl",
+      "cacheold"
+    ],
+    "category": "technical",
+    "difficulty": "hard",
+    "evidence": {
+      "netttl": "time to live starts at 64 hops"
+    },
+    "hard_negative_reason": "Cache expiry is a different meaning of TTL."
+  },
+  {
+    "id": "hn23",
+    "question": "What was Cobalt's API cache time to live in release 2?",
+    "answerable": true,
+    "expected_answer": "180 seconds",
+    "relevant_passages": [
+      "cacheold"
+    ],
+    "hard_negative_passages": [
+      "cachettl",
+      "netttl"
+    ],
+    "category": "temporal",
+    "difficulty": "hard",
+    "evidence": {
+      "cacheold": "cache time to live is 180 seconds"
+    },
+    "hard_negative_reason": "Release 3 and packet TTL do not answer the historical cache setting."
+  },
+  {
+    "id": "hn24",
+    "question": "Which Cobalt release 3 storage feature can recover data deleted yesterday?",
+    "answerable": true,
+    "expected_answer": "Nightly backup snapshots",
+    "relevant_passages": [
+      "backup"
+    ],
+    "hard_negative_passages": [
+      "replica"
+    ],
+    "category": "semantic",
+    "difficulty": "hard",
+    "evidence": {
+      "backup": "A snapshot can restore data deleted yesterday"
+    },
+    "hard_negative_reason": "Replication propagates deletions."
+  },
+  {
+    "id": "hn25",
+    "question": "Does Cobalt release 3 replication alone recover yesterday's deleted data?",
+    "answerable": true,
+    "expected_answer": "No",
+    "relevant_passages": [
+      "replica"
+    ],
+    "hard_negative_passages": [
+      "backup"
+    ],
+    "category": "negation",
+    "difficulty": "hard",
+    "evidence": {
+      "replica": "Replication alone cannot restore data deleted yesterday"
+    },
+    "hard_negative_reason": "Backup capability does not establish replication capability."
+  },
+  {
+    "id": "hn26",
+    "question": "What score does Cobalt release 3's cross-encoder output?",
+    "answerable": true,
+    "expected_answer": "A raw relevance logit",
+    "relevant_passages": [
+      "cross"
+    ],
+    "hard_negative_passages": [
+      "vector"
+    ],
+    "category": "technical",
+    "difficulty": "hard",
+    "evidence": {
+      "cross": "outputs a raw relevance logit"
+    },
+    "hard_negative_reason": "Vector cosine is a different score."
+  },
+  {
+    "id": "hn27",
+    "question": "How did Northbridge's BSc Data Systems annual tuition change from 2024 to 2025 entry?",
+    "answerable": true,
+    "expected_answer": "It rose from 7200 to 7600 crowns, an increase of 400 crowns",
+    "relevant_passages": [
+      "ug24",
+      "ug25"
+    ],
+    "hard_negative_passages": [
+      "ug26",
+      "pg25"
+    ],
+    "category": "multiple",
+    "difficulty": "hard",
+    "evidence": {
+      "ug24": "annual tuition is 7200 crowns",
+      "ug25": "annual tuition is 7600 crowns"
+    },
+    "hard_negative_reason": "Different year or degree level."
+  },
+  {
+    "id": "hn28",
+    "question": "Compare Northbridge's undergraduate and postgraduate tuition refunds before teaching starts in 2025.",
+    "answerable": true,
+    "expected_answer": "80 percent for undergraduates and 60 percent for postgraduates",
+    "relevant_passages": [
+      "refundug",
+      "refundpg"
+    ],
+    "hard_negative_passages": [
+      "merit"
+    ],
+    "category": "multiple",
+    "difficulty": "hard",
+    "evidence": {
+      "refundug": "80 percent tuition refund",
+      "refundpg": "60 percent tuition refund"
+    },
+    "hard_negative_reason": "An award is not a tuition refund."
+  },
+  {
+    "id": "hn29",
+    "question": "Which Northbridge housing buildings serve first-year undergraduates and postgraduates in 2025, respectively?",
+    "answerable": true,
+    "expected_answer": "Elm Hall and Elm Court",
+    "relevant_passages": [
+      "housingug",
+      "housingpg"
+    ],
+    "hard_negative_passages": [
+      "shuttle"
+    ],
+    "category": "multiple",
+    "difficulty": "hard",
+    "evidence": {
+      "housingug": "Elm Hall is reserved for first-year undergraduates",
+      "housingpg": "Elm Court is reserved for postgraduates"
+    },
+    "hard_negative_reason": "Elm campus transport does not describe residence eligibility."
+  },
+  {
+    "id": "hn30",
+    "question": "When does Northbridge's Cedar campus shuttle leave the library in 2025?",
+    "answerable": true,
+    "expected_answer": "19:15",
+    "relevant_passages": [
+      "shuttle"
+    ],
+    "hard_negative_passages": [
+      "grantug",
+      "grantpg"
+    ],
+    "category": "entity",
+    "difficulty": "medium",
+    "evidence": {
+      "shuttle": "Cedar campus shuttle departs the library at 19:15"
+    },
+    "hard_negative_reason": "Cedar awards share a name but describe no transport."
+  },
+  {
+    "id": "hn31",
+    "question": "What is Northbridge's BSc Data Systems tuition for 2027 entry?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "ug26",
+      "ug25"
+    ],
+    "category": "temporal",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn32",
+    "question": "How much is Southbridge's MSc Data Systems tuition for 2025 entry?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "south25",
+      "pg25"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn33",
+    "question": "What is the 2025 Northbridge doctoral application deadline?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "pg25"
+    ],
+    "category": "entity",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn34",
+    "question": "What is the maximum age for Northbridge's Cedar grant in 2025?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "grantug",
+      "grantpg"
+    ],
+    "category": "eligibility",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn35",
+    "question": "How much is the deposit for Northbridge's Elm Court in 2025?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "housingpg"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn36",
+    "question": "How many renewals may Northbridge postgraduate book borrowers make in 2025?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "library"
+    ],
+    "category": "numerical",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn37",
+    "question": "What is Cobalt's API cache time to live in release 4?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "cachettl",
+      "cacheold"
+    ],
+    "category": "temporal",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn38",
+    "question": "What encryption algorithm protects Cobalt release 3 backups?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "backup",
+      "replica"
+    ],
+    "category": "technical",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn39",
+    "question": "How often does Northbridge's Cedar campus shuttle run in 2025?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "shuttle"
+    ],
+    "category": "semantic",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  },
+  {
+    "id": "hn40",
+    "question": "Does Northbridge's Merit award require citizenship of a particular country in 2025?",
+    "answerable": false,
+    "expected_answer": null,
+    "relevant_passages": [],
+    "hard_negative_passages": [
+      "merit",
+      "grantug"
+    ],
+    "category": "eligibility",
+    "difficulty": "hard",
+    "evidence": {},
+    "hard_negative_reason": "Related policies omit the requested attribute, year or entity."
+  }
+]

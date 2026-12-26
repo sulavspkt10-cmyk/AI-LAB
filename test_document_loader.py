@@ -77,7 +77,8 @@ class DocumentLoaderTests(unittest.TestCase):
 
     def test_upload_page_through_app_navigation(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {
-            "AI_LAB_DB_PATH": str(Path(temp) / "ai_lab.db")
+            "AI_LAB_DB_PATH": str(Path(temp) / "ai_lab.db"),
+            "AI_LAB_VECTOR_DB_PATH": str(Path(temp) / "chroma")
         }):
             app = AppTest.from_file(str(Path(__file__).with_name("app.py")), default_timeout=15)
             app.run().switch_page("lab_pages/document_intelligence.py").run()
@@ -88,7 +89,8 @@ class DocumentLoaderTests(unittest.TestCase):
             self.assertIn("hello.pdf", app.text[0].value)
             metrics = {item.label: item.value for item in app.metric}
             self.assertEqual(metrics, {"File size": f"{len(data):,} bytes", "Pages": "2",
-                                       "Words": "4", "Characters": str(len("Hello from\n\npage two\n"))})
+                                       "Words": "4", "Characters": str(len("Hello from\n\npage two\n")),
+                                       "Total chunks": "2", "Step size (words)": "160"})
             self.assertEqual(app.code[0].value.split(), ["Hello", "from", "page", "two"])
             app.file_uploader[0].set_value(("long.txt", b"x" * 2500, "text/plain")).run()
             self.assertEqual(app.code[0].value, "x" * 2000)

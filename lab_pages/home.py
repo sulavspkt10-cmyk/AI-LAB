@@ -12,7 +12,8 @@ def show_home():
     st.markdown("**Manual Evaluation** — Compare two responses and rate what matters for your task.")
     st.markdown("**Experiment History** — Revisit your work in this browser session.")
     st.markdown("**Document Intelligence** — Upload a PDF or text file to inspect its contents.")
-    st.info("Groq requests are sent only when you click a generation or benchmark button.")
+    st.markdown("**RAG Benchmarking** — Compare local retrieval settings on a fixed, labelled corpus.")
+    st.info("RAG Benchmarking runs locally. Response generation and automated model benchmarking use Groq.")
 
 
 show_home()

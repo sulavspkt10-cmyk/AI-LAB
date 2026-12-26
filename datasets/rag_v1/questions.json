@@ -1,0 +1,14 @@
+[
+  {"id":"q01","question":"When does the visitor hall open?","expected_answer":"At noon each Saturday.","relevant_passages":["opening"]},
+  {"id":"q02","question":"Where can I pick up a tour ticket?","expected_answer":"At the blue kiosk.","relevant_passages":["tickets"]},
+  {"id":"q03","question":"How many people fit on one tour?","expected_answer":"Twelve visitors.","relevant_passages":["tickets"]},
+  {"id":"q04","question":"Where is the telescope hood kept?","expected_answer":"In the west cupboard.","relevant_passages":["telescope"]},
+  {"id":"q05","question":"How does rain change the telescope setup and the tour location?","expected_answer":"Staff cover the telescope with a silver hood and move the tour to the map room.","relevant_passages":["telescope","rain"]},
+  {"id":"q06","question":"When do volunteers catalogue new star charts?","expected_answer":"On Tuesdays.","relevant_passages":["archive"]},
+  {"id":"q07","question":"How long may I borrow binoculars?","expected_answer":"Two hours.","relevant_passages":["library"]},
+  {"id":"q08","question":"Where does the evening shuttle take visitors?","expected_answer":"Birch Station.","relevant_passages":["shuttle"]},
+  {"id":"q09","question":"Where are moonflower blooming dates recorded?","expected_answer":"In a green ledger.","relevant_passages":["garden"]},
+  {"id":"q10","question":"What is the diameter of the rooftop telescope?","expected_answer":null,"relevant_passages":[]},
+  {"id":"q11","question":"What is the fare for the evening shuttle?","expected_answer":null,"relevant_passages":[]},
+  {"id":"q12","question":"Who designed the observatory building?","expected_answer":null,"relevant_passages":[]}
+]

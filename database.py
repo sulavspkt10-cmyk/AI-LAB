@@ -14,6 +14,23 @@ DEFAULT_DB_PATH = Path(__file__).parent / "data" / "ai_lab.db"
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS query_transformations (
+    cache_key TEXT PRIMARY KEY,
+    original_query TEXT NOT NULL,
+    queries_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rag_benchmark_runs (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    config_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL,
+    results_json TEXT NOT NULL,
+    comparison_id TEXT,
+    retrieval_mode TEXT,
+    reranking INTEGER,
+    metric_version INTEGER,
+    timing_version INTEGER
+);
 CREATE TABLE IF NOT EXISTS experiments (
     id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -125,6 +142,22 @@ def connect():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.executescript(SCHEMA)
+    # Existing databases predate the comparison columns. Migrate in place.
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(rag_benchmark_runs)")}
+        for name, kind in (("comparison_id", "TEXT"), ("retrieval_mode", "TEXT"),
+                           ("reranking", "INTEGER"), ("metric_version", "INTEGER"),
+                           ("timing_version", "INTEGER")):
+            if name not in columns:
+                connection.execute(f"ALTER TABLE rag_benchmark_runs ADD COLUMN {name} {kind}")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_rag_comparison "
+                           "ON rag_benchmark_runs(comparison_id, retrieval_mode, reranking)")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        connection.close()
+        raise
     return connection
 
 
@@ -252,6 +285,62 @@ def save_benchmark(entry):
                    row.get("latency_seconds"), row.get("input_tokens"),
                    row.get("output_tokens"), row.get("total_tokens")))
         return True
+
+
+def save_rag_benchmark(run):
+    """Save all timing samples and scores as JSON, preserving older run formats."""
+    save_rag_benchmarks([run])
+
+
+def save_rag_benchmarks(runs):
+    """Persist a comparison as one transaction so a partial group is never shown."""
+    with transaction() as connection:
+        for run in runs:
+            config = run["config"]
+            connection.execute("""
+                INSERT INTO rag_benchmark_runs
+                (id, created_at, config_json, summary_json, results_json,
+                 comparison_id, retrieval_mode, reranking, metric_version, timing_version)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
+            """, (run["id"], run["timestamp"], json.dumps(config),
+                  json.dumps(run["summary"]), json.dumps(run["results"]),
+                  config.get("comparison_id"), config.get("retrieval_mode", "dense"),
+                  int(config.get("reranking", False)), config.get("metric_version"),
+                  config.get("timing_version")))
+
+
+def list_rag_benchmarks():
+    with reader() as connection:
+        rows = connection.execute("""
+            SELECT id, created_at, config_json, summary_json FROM rag_benchmark_runs
+            ORDER BY created_at DESC, rowid DESC
+        """)
+        return [dict(id=r["id"], timestamp=r["created_at"], config=json.loads(r["config_json"]),
+                     summary=json.loads(r["summary_json"])) for r in rows]
+
+
+def get_rag_benchmark_results(run_id):
+    with reader() as connection:
+        row = connection.execute("SELECT results_json FROM rag_benchmark_runs WHERE id = ?",
+                                 (run_id,)).fetchone()
+        return json.loads(row["results_json"]) if row else []
+
+
+def save_query_transformations(transformations):
+    """Store validated retrieval-only transforms, keyed by fixture and settings."""
+    with transaction() as connection:
+        for key, queries in transformations.items():
+            if not isinstance(queries, (list, tuple)) or not queries or not all(isinstance(q, str) and q.strip() for q in queries):
+                raise ValueError("Cannot save an empty or invalid query transformation.")
+            connection.execute("""INSERT OR REPLACE INTO query_transformations
+                (cache_key, original_query, queries_json) VALUES (?, ?, ?)""",
+                (json.dumps(key), key[1], json.dumps(list(queries))))
+
+
+def load_query_transformations():
+    with reader() as connection:
+        return {tuple(json.loads(row["cache_key"])): json.loads(row["queries_json"])
+                for row in connection.execute("SELECT cache_key, queries_json FROM query_transformations")}
 
 
 def get_benchmark_results(benchmark_id, model=None):

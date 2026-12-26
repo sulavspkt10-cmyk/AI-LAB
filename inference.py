@@ -99,6 +99,9 @@ def generate_response(
     top_k: int | None,
     max_output_tokens: int,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+    *,
+    system_prompt: str | None = None,
+    response_format: dict[str, str] | None = None,
 ) -> InferenceResult:
     """Generate one response using Groq's OpenAI-compatible chat API.
 
@@ -123,21 +126,28 @@ def generate_response(
         raise UnsupportedParameterError(
             "Top-K is not supported by the selected Groq chat route."
         )
+    if response_format is not None and response_format != {"type": "json_object"}:
+        raise UnsupportedParameterError("Only JSON object response format is supported.")
 
     token = os.getenv("GROQ_API_KEY")
     if not token:
         raise InferenceError("GROQ_API_KEY is not set. No request was sent.")
-    if token in prompt:
+    if token in prompt or (system_prompt and token in system_prompt):
         raise InferenceError("Remove the API credential from the prompt before submitting.")
 
+    messages = [{"role": "user", "content": prompt.strip()}]
+    if system_prompt:
+        messages.insert(0, {"role": "system", "content": system_prompt})
     request_payload = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt.strip()}],
+        "messages": messages,
         "temperature": temperature,
         "top_p": top_p,
         "max_completion_tokens": max_output_tokens,
         "stream": False,
     }
+    if response_format is not None:
+        request_payload["response_format"] = response_format
     headers = {
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
