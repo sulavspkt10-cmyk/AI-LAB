@@ -5,7 +5,8 @@ import json
 
 import streamlit as st
 
-from chunking import chunk_document
+from chunking import chunk_document, chunk_document_tokens
+from context_optimization import ContextOptions, ORDERINGS
 from document_loader import DocumentLoadError, SUPPORTED_TYPES, load_document
 from embeddings import EmbeddingError, MODEL_NAME, MODEL_REVISION, generate_embeddings, load_embedding_model
 from inference import InferenceError
@@ -13,6 +14,8 @@ from query_processing import STRATEGIES, process_query, retrieve_processed
 from hybrid_retrieval import retrieve_mode
 from model_config import MODELS
 from rag import INSUFFICIENT, SYSTEM_PROMPT, generate_answer, prepare_answer
+from llm_judge import evidence_snapshot
+from stage13_store import save_answer, save_generation_attempt
 from retrieval import SearchResult
 from reranker import rank_candidates, RerankerError
 from vector_store import VectorStoreError, database_path, list_indexes, save_chunks
@@ -32,17 +35,114 @@ def clear_embeddings():
     st.session_state.pop(RESULT_KEY, None)
 
 
+def save_pending_rag_answer(pending):
+    """Persist an existing response and its captured prompt evidence, once."""
+    if pending.get("saved_id"):
+        return pending["saved_id"]
+    response = pending["answer"].response
+    if response is None:
+        raise ValueError("Only generated answers can be saved for evaluation.")
+    snapshot, digest = pending["snapshot"], pending["digest"]
+    question_id = sha256(snapshot["question"].encode("utf-8")).hexdigest()
+    answer_id = save_answer(question_id, snapshot["question"], pending["answer"].text,
+                            snapshot, digest, generation_model=pending["model"],
+                            generation_config=pending["generation_config"], response=response)
+    save_generation_attempt(question_id, pending["model"], status="success",
+                            answer_id=answer_id, response=response)
+    pending["saved_id"] = answer_id
+    return answer_id
+
+
+def show_pending_evaluation_save(slot="top"):
+    pending = st.session_state.get("document_rag_pending_save")
+    if not pending:
+        return
+    st.markdown("#### Save generated answer to Advanced Evaluation")
+    st.caption(f"Question: {pending['snapshot']['question']}. Supplied evidence was captured at generation time. "
+               "Skipped chunks were not supplied.")
+    st.write(f"Supplied evidence IDs: {[entry['id'] for entry in pending['snapshot']['evidence']]}")
+    if pending.get("skipped_ids"):
+        st.caption(f"Skipped chunk IDs (not supplied): {pending['skipped_ids']}")
+    if pending.get("saved_id"):
+        st.success(f"Saved evaluation record ID: {pending['saved_id']}")
+    elif st.button("Save this answer and exact supplied evidence for Advanced Evaluation",
+                   key="document_save_evaluation_" + slot):
+        try:
+            st.success(f"Saved evaluation record ID: {save_pending_rag_answer(pending)}")
+        except ValueError as error:
+            st.error(str(error))
+
+
 def show_document_answer(question, result):
     st.subheader("Answer from saved documents")
+    show_pending_evaluation_save()
     st.text(f"Question: {question}")
     model = st.selectbox("Answer model", list(MODELS), format_func=lambda key: MODELS[key]["label"])
     threshold = (st.slider("Minimum cosine similarity", -1.0, 1.0, 0.35, 0.01)
                  if result.mode == "dense" else -1.0)
+    with st.expander("Context Optimisation"):
+        optimise = st.checkbox("Enable context optimisation")
+        dedup_ids = st.checkbox("Deduplicate stable chunk IDs", disabled=not optimise)
+        dedup_text = st.checkbox("Deduplicate exact text", disabled=not optimise)
+        semantic = st.checkbox("Semantic deduplication (conservative)", disabled=not optimise)
+        semantic_threshold = st.slider("Semantic similarity threshold", 0.80, 1.0, 0.98, 0.01,
+                                       disabled=not optimise or not semantic)
+        compression = st.checkbox("Extractive compression", disabled=not optimise)
+        limit_retrieval = st.checkbox("Limit retrieval context tokens", disabled=not optimise)
+        retrieval_budget = st.number_input("Retrieval token budget (estimated)", min_value=0,
+                                           value=2048, disabled=not optimise or not limit_retrieval)
+        output_reserve = st.number_input("Reserved output tokens", min_value=1,
+                                         max_value=MODELS[model]["max_completion_tokens"],
+                                         value=min(1024, MODELS[model]["max_completion_tokens"]),
+                                         disabled=not optimise)
+        margin = st.number_input("Safety margin (estimated tokens)", min_value=0,
+                                 value=512, disabled=not optimise)
+        ordering = st.selectbox("Context ordering", ORDERINGS, disabled=not optimise)
+    context_options = (ContextOptions(deduplicate_ids=dedup_ids, deduplicate_text=dedup_text,
+                                     semantic_deduplication=semantic,
+                                     semantic_threshold=semantic_threshold,
+                                     compression=compression,
+                                     retrieval_token_budget=(int(retrieval_budget)
+                                                             if limit_retrieval else None),
+                                     reserved_output_tokens=int(output_reserve),
+                                     safety_margin=int(margin), ordering=ordering)
+                       if optimise else None)
     try:
-        prepared = prepare_answer(question, result, threshold, model)
-    except ValueError as error:
+        prepared = prepare_answer(question, result, threshold, model,
+                                  context_options=context_options,
+                                  embedding_model_loader=lambda: cached_embedding_model(
+                                      MODEL_NAME, MODEL_REVISION))
+    except (ValueError, VectorStoreError, EmbeddingError) as error:
         st.error(str(error))
         return
+    usage_slot = None
+    if prepared.diagnostics:
+        with st.expander("Context engineering diagnostics"):
+            details = prepared.diagnostics
+            st.write(f"Chunks: {details['original_chunk_count']} → {details['final_chunk_count']}")
+            st.write(f"Context tokens: {details['original_context_tokens']} → "
+                     f"{details['final_context_tokens']} "
+                     f"({details['budget']['counting_method']})")
+            st.write(f"Tokens saved: {details['tokens_saved']} "
+                     f"({details['percentage_reduction']:.1f}%)")
+            st.write(f"Remaining context budget: {details['budget']['remaining_tokens']} estimated tokens")
+            st.write(f"Removed duplicates: {details['deduplication']['removed']}")
+            st.write(f"Selected chunks supplied to generation: {details['budget']['selected_ids']}")
+            st.write(f"Skipped chunks excluded from generation: {details['budget']['skipped_ids']}")
+            st.write(f"Original order: {details['original_order']}")
+            st.write(f"Final order: {details['final_order']}")
+            st.write("Stage latency (ms)")
+            st.json(dict(retrieval=result.elapsed_seconds * 1000,
+                         **details['stage_latency_ms']))
+            st.caption("Estimated tokens = len(text.encode('utf-8')): one UTF-8 byte per estimated "
+                       "token. This is a conservative heuristic, not the generation model's "
+                       "tokenizer. Chat templates and provider counts may differ; the safety "
+                       "margin covers uncertainty. Provider-reported usage below covers the "
+                       "whole generation request, not context alone.")
+            st.json(details)
+            if details["budget"]["warning"]:
+                st.warning(details["budget"]["warning"])
+            usage_slot = st.empty()
     if prepared.omitted_for_budget:
         st.write(f"Chunks omitted to fit the context window: {prepared.omitted_for_budget}")
     if not prepared.sources:
@@ -57,11 +157,20 @@ def show_document_answer(question, result):
     key = (model, prepared.prompt)
     saved = st.session_state.get("document_rag_answer")
     same_request = saved is not None and saved[0] == key
+    generated_now = False
     if st.button("Send to Groq and generate answer", disabled=same_request) and not same_request:
         try:
             with st.spinner("Generating a cited answer…"):
                 saved = (key, generate_answer(prepared))
             st.session_state["document_rag_answer"] = saved
+            if saved[1].response is not None:
+                snapshot, digest = evidence_snapshot(prepared)
+                st.session_state["document_rag_pending_save"] = dict(
+                    answer=saved[1], snapshot=snapshot, digest=digest, model=model,
+                    generation_config=dict(output_tokens=prepared.output_tokens,
+                                           temperature=0, top_p=1),
+                    skipped_ids=(prepared.diagnostics or {}).get("budget", {}).get("skipped_ids", []))
+                generated_now = True
         except InferenceError as error:
             st.error(str(error))
             if error.latency_seconds is not None:
@@ -82,11 +191,18 @@ def show_document_answer(question, result):
             st.text(f"[{label}] {hit.filename}{page}, chunk {hit.chunk_id} · {hit.record_id}")
     response = answer.response
     if response:
-        st.write(f"Generation time: {response.latency_seconds:.3f} s")
-        for label, value in (("Input", response.input_tokens), ("Output", response.output_tokens),
-                             ("Total", response.total_tokens)):
-            if value is not None:
-                st.write(f"{label} tokens: {value:,}")
+        with (usage_slot.container() if usage_slot is not None else st.container()):
+            st.write(f"Generation time: {response.latency_seconds:.3f} s")
+            st.write("Provider-reported generation token usage (when available)")
+            if all(value is None for value in (response.input_tokens, response.output_tokens,
+                                               response.total_tokens)):
+                st.write("Provider token usage was not reported.")
+            for label, value in (("Input", response.input_tokens), ("Output", response.output_tokens),
+                                 ("Total", response.total_tokens)):
+                if value is not None:
+                    st.write(f"{label} tokens: {value:,}")
+    if generated_now:
+        show_pending_evaluation_save("bottom")
 
 
 def show_retrieval(rows):
@@ -177,6 +293,8 @@ def show_retrieval(rows):
                    f"{processed.api_request_count} · Processing tokens: {processed.total_tokens}")
         for warning in processed.warnings:
             st.warning(warning)
+        for message in processed.information:
+            st.info(message)
     if search is None or search[0] != catalog or search[2].mode != mode:
         return
     _, question, result = search
@@ -240,6 +358,7 @@ def show_vector_database():
         st.dataframe([{"Filename": row["filename"], "Index version": row["version"][:12],
                        "Model": row["model"], "Revision": row["model_revision"],
                        "Chunk size": row["chunk_size"], "Overlap": row["overlap"],
+                       "Chunking": row.get("chunking_strategy", "word"),
                        "Stored chunks": row["stored_chunks"],
                        "Status": "Saved" if row["stored_chunks"] == row["expected_chunks"]
                        else "Incomplete — save again"} for row in rows], hide_index=True)
@@ -252,7 +371,8 @@ def show_embeddings(chunks, selected, source_digest, size, overlap):
     st.subheader("Local embeddings")
     st.caption(f"Model: {MODEL_NAME} | Device: CPU")
     batch_size = st.number_input("Chunks per batch", min_value=1, max_value=128, value=16)
-    identity = (chunks[0].filename, source_digest, size, overlap, MODEL_NAME, MODEL_REVISION)
+    identity = (chunks[0].filename, source_digest, size, overlap, chunks[0].strategy,
+                MODEL_NAME, MODEL_REVISION)
     if st.button("Generate embeddings"):
         clear_embeddings()
         try:
@@ -286,16 +406,45 @@ def show_embeddings(chunks, selected, source_digest, size, overlap):
 @st.fragment
 def show_chunking(document, source_digest):
     st.subheader("Interactive document chunking")
+    strategy = st.selectbox("Chunking strategy", ["word", "token"],
+                            on_change=clear_embeddings)
     size_col, overlap_col = st.columns(2)
     size = size_col.number_input("Chunk size (words)", min_value=1, value=200, step=1,
                                  on_change=clear_embeddings)
     overlap = overlap_col.number_input("Overlap (words)", min_value=0, max_value=size - 1,
                                        value=min(40, size - 1), step=1, key="document_overlap",
                                        on_change=clear_embeddings)
-    chunks = chunk_document(document, size, overlap)
+    if strategy == "token":
+        try:
+            token_model = cached_embedding_model(MODEL_NAME, MODEL_REVISION)
+            token_limit = token_model.max_seq_length
+            special_tokens = token_model.tokenizer.num_special_tokens_to_add(pair=False)
+        except (EmbeddingError, ValueError, AttributeError) as error:
+            st.error(str(error))
+            show_vector_database()
+            return
+        with st.expander("Context Optimisation · token chunking", expanded=True):
+            token_size = st.number_input("Chunk size (tokens, including special tokens)",
+                                         min_value=special_tokens + 1, max_value=token_limit,
+                                         value=min(128, token_limit),
+                                         on_change=clear_embeddings)
+            token_overlap = st.number_input("Overlap (content tokens)", min_value=0,
+                                            max_value=max(0, int(token_size)-special_tokens-1),
+                                            value=min(16, int(token_size)-special_tokens-1),
+                                            on_change=clear_embeddings)
+        try:
+            chunks = chunk_document_tokens(document, int(token_size), int(token_overlap), token_model)
+        except (ValueError, EmbeddingError) as error:
+            st.error(str(error))
+            show_vector_database()
+            return
+        size, overlap = int(token_size), int(token_overlap)
+    else:
+        chunks = chunk_document(document, size, overlap)
     total_col, step_col = st.columns(2)
     total_col.metric("Total chunks", len(chunks))
-    step_col.metric("Step size (words)", size - overlap)
+    step_col.metric("Step size (tokens)" if strategy == "token" else "Step size (words)",
+                    size - overlap)
     if not chunks:
         st.caption("There are no words to chunk.")
         show_vector_database()
@@ -308,6 +457,8 @@ def show_chunking(document, source_digest):
     st.text(f"{chunk.filename}{page} | Chunk {chunk.chunk_id} | "
             f"Words {chunk.start_word}–{chunk.end_word} | {chunk.word_count} words")
     preview = chunk.text
+    if chunk.strategy == "token":
+        st.caption(f"Verbatim source characters {chunk.start_char}–{chunk.end_char} (end exclusive)")
     st.code(preview[:PREVIEW_LENGTH], language=None, wrap_lines=True)
     if len(preview) > PREVIEW_LENGTH:
         st.caption(f"Showing the first {PREVIEW_LENGTH:,} characters of this chunk.")

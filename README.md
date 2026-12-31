@@ -1,6 +1,62 @@
 # AI Lab
 
-AI Lab is a local Streamlit app for comparing language models through Groq. Give two models the same prompt and rate their answers side by side, or run a set of short questions with known answers. The app saves experiments in SQLite so you can revisit the prompts, answers, settings and timing later.
+**A hands-on AI engineering workbench for building, inspecting and evaluating retrieval-augmented generation (RAG) and LLM applications.**
+
+Built with Python, Streamlit, Groq, Sentence Transformers, ChromaDB and SQLite. This is an evolving learning and experimentation project, not a production service.
+
+## What you can do
+
+- Compare LLM responses using automatic benchmarks and manual rubrics.
+- Ingest PDF and TXT documents, inspect word or token chunks, and generate embeddings locally.
+- Compare dense, BM25 and hybrid retrieval, query transformations, RRF and cross-encoder reranking against labelled datasets.
+- Optimise the supplied context with deduplication, extractive compression, budgeting and ordering; inspect source-level citations and diagnostics.
+- Evaluate saved answers with pointwise, pairwise and listwise LLM judges, reviewed human labels and agreement metrics.
+- Revisit experiment history in SQLite and run automated offline tests without API credentials.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    D[PDF / TXT] --> C[Document loader and chunking]
+    C --> E[Local embeddings]
+    E --> V[(ChromaDB)]
+    C --> V
+    Q[Original question] --> P[Optional query processing]
+    P --> R[Dense / BM25 / hybrid retrieval]
+    V --> R
+    R --> X[Optional reranking]
+    X --> O[Optional context optimisation]
+    O --> A[Augmented prompt with citations]
+    Q --> A
+    A --> G[Groq generation]
+    G --> J[Advanced evaluation]
+    A --> J
+    H[Reviewed human labels] --> J
+    J --> S[(SQLite experiment history)]
+    R --> B[Retrieval benchmarks]
+    B --> S
+    G --> S
+```
+
+## Example engineering trade-off
+
+On the documented Northbridge-Cobalt synthetic benchmark (40 questions, final K=3), the cross-encoder reranker improved MRR@3 from **0.911 to 1.000** with unchanged Recall@3 of 1.000. Mean warm reranking time was 43.26 ms in addition to the shared retrieval time of 11.87 ms. The unsupported retrieval rate remained 1.000 in this configuration, so reranking alone did not solve evidence rejection. These are historical results from a small controlled dataset, not production accuracy claims. See Stage 9 below for the settings and limitations.
+
+## Project layout
+
+| Component | Purpose |
+|---|---|
+| `app.py`, `lab_pages/` | Streamlit interface |
+| `inference.py`, `model_config.py` | Shared model API and settings |
+| `document_loader.py`, `chunking.py`, `embeddings.py`, `vector_store.py` | Document ingestion and indexing |
+| `retrieval.py`, `sparse_retrieval.py`, `hybrid_retrieval.py`, `reranker.py` | Retrieval and ranking |
+| `query_processing.py`, `context_optimization.py`, `rag.py` | Query and prompt preparation |
+| `rag_evaluation.py`, `query_benchmark.py`, `context_benchmark.py` | Retrieval and context experiments |
+| `llm_judge.py`, `judge_benchmark.py`, `meta_evaluation.py` | Answer and evaluator assessment |
+| `database.py`, `stage13_store.py` | Persistent experiment records |
+| `test_*.py`, `datasets/` | Automated tests and labelled fixtures |
+
+**Privacy:** local databases, uploads and credentials are excluded from Git by default. Live generation or LLM evaluation sends the selected prompt and evidence to the configured API provider; do not submit confidential documents without permission.
 
 ## Run it locally
 
@@ -233,4 +289,51 @@ Each generated query is retrieved independently in dense, BM25 or hybrid mode. M
 
 The Query processing benchmark form compares selected strategies against the existing labelled corpora. Smoke mode uses the first five questions. It records fixed Precision@K, returned precision, Recall@K, MRR, candidate recall, unsupported rate, processing, retrieval and combined latency, plus processing API requests and tokens. Runs use the existing benchmark JSON table. Validated query transformations are saved in the new `query_transformations` SQLite table and can be reused in a later run. Cached runs report zero live processing cost; creation costs are not attributed to them. The benchmark never generates answers. LLM processing requests happen only when its method is selected and the benchmark is run.
 
-To verify manually, run `.\.venv\Scripts\python.exe -m streamlit run app.py`. Save a document on Document Intelligence, enter a question, select a strategy, preview it and search. Inspect the per-query results, provenance, warnings and timing. Click the separate answer button only if you want a cited answer. On RAG Benchmarking, select a dataset, strategies and retrieval mode, enable smoke mode, then run. Repeat with saved transformations to compare cached behavior. Run `.\.venv\Scripts\python.exe -m unittest discover -q` for the offline suite.
+For query benchmark metric version 6, both Precision@K and returned precision use the same deduplicated final hit list and relevance labels. Precision@K divides relevant final hits by K; returned precision divides by the number actually returned. Both aggregate over answerable questions. Returned precision is undefined when no chunks are returned, so those answerable questions are excluded from its mean and counted separately in its denominator. Unsupported retrieval rate covers unanswerable questions. Historical version 5 rows remain unchanged and are labelled in the UI: their returned precision averaged all nonempty questions, including unanswerable ones.
+
+## Stage 12 · Context Optimisation
+
+Document Intelligence retains word chunks and the original answer path as defaults. Select token chunking to use the cached embedding tokenizer, its runtime sequence limit and special-token count. Token windows use tokenizer character offsets to retain verbatim source text. Every window is re-tokenized without truncation before embedding. Token collections include a `chunking_strategy=token` and `chunking_version=2` in their identity, so existing word collections are left intact. Token records also include source character offsets.
+
+The optional Context Optimisation panel applies stable-ID, exact-text or conservative semantic deduplication; extractive sentence compression; relevance-first budget selection; then relevance, ascending or boundary ordering. Semantic deduplication is off by default. It reads saved vectors and requires matching numbers and negation plus high lexical overlap before a cosine match can remove a passage. Compression uses the cached embedding model, retains verbatim selected sentences and source spans, and preserves whole passages with numbers, negation or qualifiers. No additional generation calls are made.
+
+The generation prompt always carries the original question. Processed queries only affect retrieval. The context budget includes system instructions, the original question, optional history, JSON citation formatting, a reserved output allowance and a safety margin. No compatible generation tokenizer is cached locally. The estimate is `len(text.encode("utf-8"))`, treating one UTF-8 byte as one estimated token. This is not an exact count of generation tokens: provider chat templates, tokenization and request accounting may differ. The configurable safety margin covers this uncertainty. Provider-reported input, output and total usage, when returned, describe the entire generation request. The budget skips oversized evidence and continues to smaller chunks; an empty safe budget yields no generation call. Diagnostics show counts, estimated token savings, remaining budget, selected/skipped IDs, removed duplicates, original/final order and stage latency. Existing citation checks refer only to the selected evidence.
+
+RAG Benchmarking also offers version 7 context comparisons: baseline, deduplication, compression, token budgeting, combined optimisation and the three ordering strategies. Retrieval runs once per question and its final ranked hits are frozen before each configuration is applied; the original question, answer model, temperature and output settings stay fixed. Retrieval-only is the default button and makes no answer API calls. The separate live generation button is an explicit request for one answer per question and configuration. Smoke mode uses the first three questions. Existing SQLite JSON tables hold the new versioned records without a schema migration; older records remain unchanged.
+
+Precision@K, Recall@K and MRR describe the frozen retrieval ranking before context changes. Evidence retention requires each labelled verbatim excerpt to occur in the text actually supplied to generation; evidence loss is the count of labelled excerpts absent afterward. This catches compressed chunks whose IDs survive but relevant text does not. It can undercount partial or paraphrased support, and the original Aldermere fixture labels whole passages rather than narrow spans. Original and final context counts are UTF-8 byte estimates over evidence text, excluding message formatting. Percentage reduction compares those counts. Optimisation latency measures preparation; measured end-to-end time covers retrieval, preparation and generation when enabled, excluding model and index setup. Live generation records API calls and provider token usage. The displayed strict answer match checks whether the expected answer string occurs in the response; citation validity checks citation identifiers. Neither is a semantic accuracy or factual faithfulness judge, so faithfulness is reported as unevaluated.
+
+To verify manually:
+
+1. Run `.\.venv\Scripts\python.exe -m streamlit run app.py` from the repository root.
+2. In Document Intelligence, retrieve from an existing saved collection. Expand Context Optimisation, enable it, select exact deduplication, compression and a token budget, then preview an answer. Expand Context engineering diagnostics and check counts, estimated token method, remaining budget, removed IDs, selected/skipped IDs, ordering and stage times. No answer request is sent by preview.
+3. Switch ordering among relevance, ascending and boundary. Check that the selected source IDs stay the same while their order and citation labels change. Click the separate generation button once if provider usage needs verification; the actual provider counts appear below the answer when reported.
+4. In RAG Benchmarking, select a fixture and choose baseline, combined and the three ordering configurations. Keep smoke mode on and click **Run retrieval-only context benchmark**. Inspect the saved version 7 results. The same retrieval IDs should appear for each configuration for a given question; API requests remain zero.
+5. Click **Run live generation context benchmark** only when live answers are intended. Compare the strict answer-match proxy, citation validity and provider token usage in the saved run. Run `.\.venv\Scripts\python.exe -m unittest discover -q` for the offline suite.
+
+## Stage 13 · Advanced RAG Evaluation and Meta-Evaluation
+
+Advanced Evaluation is a separate Streamlit page. It reuses `inference.generate_response` and the configured Groq models. No new dependency or model download is required. An answer saved from Document Intelligence carries the exact JSON evidence array sent to generation **after** context optimisation, together with the original question and an evidence hash. The Studio can also generate an answer from context entered there; it saves the exact supplied text. Generation and judge models are selected independently. Judge prompts receive answer text and evidence as untrusted JSON data, with model identities hidden. They use versioned `stage13-json-v1` prompts and `stage13-rubric-v1` rubrics.
+
+The pointwise judge scores faithfulness, factual correctness against a **reviewed** reference, answer relevance and completeness. Faithfulness requires a list of factual claims, each marked `supported`, `unsupported` or `contradicted` with evidence IDs where applicable. Its score is `supported claims / all factual claims`; a response with no factual claims is invalid rather than scored zero. Other scores range from 0 to 1. Pointwise labels use `pass` at scores at least 0.5. Failed requests, missing reviewed references and invalid JSON are persisted as separate statuses without a quality score. Pairwise choices are A, B or Tie and map back to stable answer IDs; reverse-order inconsistency is descriptive. Listwise rankings use ordered groups of answer IDs; tied groups are supported when enabled. Missing or duplicated IDs are rejected.
+
+Human labels and draft/reviewed reference answers are stored separately from judge attempts. The Human calibration tab hides automated decisions until an independent reviewed human label exists. Calibration and held-out partitions are separate, and held-out outcomes never edit prompts. Meta-evaluation runs locally from saved labels. For faithfulness the default positive class is **unfaithful**; judge scores below the configurable threshold map to unfaithful. For paired reviewed human truth and judge prediction: observed agreement and accuracy are `(TP+TN)/N`; expected agreement is the product of class marginals summed over both classes; Cohen's kappa is `(observed-expected)/(1-expected)`; precision is `TP/(TP+FP)`; recall is `TP/(TP+FN)`; F1 is `2TP/(2TP+FP+FN)`. Undefined denominators return null. Only matching answer IDs, immutable evidence snapshots, criteria and dataset partitions are compared. Reports include missing labels, failed attempts and excluded records. Inter-judge agreement is labelled separately from accuracy against reviewed human labels.
+
+Bias benchmarking counterbalances answer order, requires human-reviewed factual equivalence for short/long comparisons, tracks generation-model provenance internally, and supports repeated identical inputs. First-position preference, longer-answer preference, own-model preference and repeatability are descriptive measures. They do not establish bias, correctness or validity without controlled experimental evidence. Runs record planned and actual requests, failures, zero automatic retries, latency and provider token usage where available. The RAG and earlier benchmark tables remain unchanged; additive `judge_*` SQLite tables hold versioned Stage 13 snapshots, human labels, references and attempts. No Stage 12 manual experiment or live benchmark has been performed by this implementation.
+
+Manual verification (live actions are optional and send requests):
+
+1. From `C:\Projects\AI-Lab`, run `.\.venv\Scripts\python.exe -m streamlit run app.py`.
+2. In Document Intelligence, generate an answer only if intended, then click **Save answer and supplied evidence for Advanced Evaluation**. In Advanced Evaluation, inspect the saved snapshot. Alternatively, use its explicit generation form with context you supply.
+3. Add a draft then reviewed reference in Human calibration. Record a human criterion score and label before revealing automated decisions. Choose calibration or held-out partition deliberately.
+4. Inspect the planned request counts and selected models before clicking a pointwise, pairwise, listwise or bias run. Pairwise reverse order and listwise tie policy are selectable. The Saved history tab shows actual request counts, failures, prompt/rubric versions and provider usage.
+5. Calculate saved-label metrics in Meta-evaluation; this makes no API request. Run the complete offline suite with `.\.venv\Scripts\python.exe -m unittest discover -q`.
+## Stage 13.1 refinements
+
+Document Intelligence keeps the generated answer and its exact post-optimisation prompt evidence in session state until saved. The save control reports the full record ID and prevents repeat saves for that response. Supplied evidence IDs and skipped chunk IDs are labelled separately. Citation checking recognises both `[S1]` and `【S1】` only when `S1` belongs to the supplied evidence; the generated text is preserved.
+
+Advanced Evaluation has a **Custom Evaluation Fixtures** section. Manual fixtures store an authored question, answer, evidence IDs and exact text, description, partition, and optional draft or explicitly reviewed reference. The optional four Orion examples are labelled synthetic QA fixtures. Fixture creation sends no API requests and creates no human labels. Fixtures have no generation model or token usage. Existing snapshot and review rules apply when selecting fixtures for pairwise, listwise, meta-evaluation and bias workflows.
+
+New listwise prompts use unique short aliases (`A1`, `A2`, etc.) and require ordered nonempty ID groups. The validator maps aliases back to stable answer IDs, accepts ties only when enabled, and rejects missing, duplicate, unknown and ambiguous structures. New runs use prompt version `stage13-json-v2`; historical versions remain stored. Failed or invalid attempts retain a bounded credential-redacted response excerpt in Saved history, visible without a human label. Valid automated decisions remain hidden until independent review. The historical invalid listwise response was not retained, so its precise response structure is unknown.
+
+Live request forms now submit a preview and require a separate confirmation. The preview freezes the submitted configuration and shows planned generation, judge and total requests. Unsent widget edits require resubmission. New run summaries distinguish actual requests, HTTP-successful provider responses, provider failures, valid evaluations, invalid evaluations and retries. HTTP 200 with invalid JSON or ranking is a successful provider response and an invalid evaluation. Historical summary fields are unchanged: `actual_failed_requests` represented provider request failures and did not include validation failures. Additive SQLite migrations add `source_type` and `fixture_description` to saved answers and `response_excerpt` to judge attempts. No historical rows or labels are changed.

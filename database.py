@@ -19,6 +19,68 @@ CREATE TABLE IF NOT EXISTS query_transformations (
     original_query TEXT NOT NULL,
     queries_json TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS judge_references (
+    id TEXT PRIMARY KEY, question_id TEXT NOT NULL, question TEXT NOT NULL,
+    answer TEXT NOT NULL, partition TEXT NOT NULL CHECK(partition IN ('calibration','heldout')),
+    state TEXT NOT NULL CHECK(state IN ('draft','reviewed')),
+    reviewer TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS judge_answers (
+    id TEXT PRIMARY KEY, question_id TEXT NOT NULL, question TEXT NOT NULL,
+    answer TEXT NOT NULL, generation_model TEXT, generation_config_json TEXT NOT NULL,
+    evidence_snapshot_json TEXT NOT NULL, evidence_hash TEXT NOT NULL,
+    source_type TEXT NOT NULL DEFAULT 'generated', fixture_description TEXT NOT NULL DEFAULT '',
+    partition TEXT NOT NULL CHECK(partition IN ('unassigned','calibration','heldout')),
+    reference_id TEXT REFERENCES judge_references(id),
+    created_at TEXT NOT NULL, generation_latency REAL,
+    input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER
+);
+CREATE TABLE IF NOT EXISTS judge_runs (
+    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, config_json TEXT NOT NULL,
+    summary_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS judge_generation_attempts (
+    id TEXT PRIMARY KEY, question_id TEXT NOT NULL, generation_model TEXT NOT NULL,
+    status TEXT NOT NULL, error TEXT, answer_id TEXT REFERENCES judge_answers(id),
+    latency_seconds REAL, api_requests INTEGER NOT NULL, failed_requests INTEGER NOT NULL,
+    retries INTEGER NOT NULL, input_tokens INTEGER, output_tokens INTEGER,
+    total_tokens INTEGER, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS judge_evaluations (
+    id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES judge_runs(id),
+    answer_ids_json TEXT NOT NULL, method TEXT NOT NULL, criterion TEXT NOT NULL,
+    judge_model TEXT NOT NULL, presentation_order_json TEXT NOT NULL,
+    partition TEXT NOT NULL, evidence_hash TEXT NOT NULL,
+    reference_id TEXT REFERENCES judge_references(id),
+    status TEXT NOT NULL, result_json TEXT, error TEXT, prompt TEXT NOT NULL,
+    response_excerpt TEXT,
+    prompt_version TEXT NOT NULL, rubric_version TEXT NOT NULL,
+    http_status INTEGER,
+    latency_seconds REAL NOT NULL, api_requests INTEGER NOT NULL,
+    failed_requests INTEGER NOT NULL, retries INTEGER NOT NULL,
+    input_tokens INTEGER, output_tokens INTEGER, total_tokens INTEGER,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS judge_human_labels (
+    id TEXT PRIMARY KEY, answer_id TEXT NOT NULL REFERENCES judge_answers(id),
+    criterion TEXT NOT NULL, evaluator TEXT NOT NULL,
+    score REAL CHECK(score BETWEEN 0 AND 1),
+    binary_label TEXT NOT NULL CHECK(binary_label IN ('pass','fail')),
+    explanation TEXT NOT NULL, notes TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('draft','reviewed')),
+    rubric_version TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(answer_id, criterion, evaluator)
+);
+CREATE TABLE IF NOT EXISTS judge_equivalence_reviews (
+    id TEXT PRIMARY KEY, short_answer_id TEXT NOT NULL REFERENCES judge_answers(id),
+    long_answer_id TEXT NOT NULL REFERENCES judge_answers(id),
+    reviewer TEXT NOT NULL, equivalent INTEGER NOT NULL CHECK(equivalent IN (0,1)),
+    notes TEXT NOT NULL, created_at TEXT NOT NULL,
+    UNIQUE(short_answer_id,long_answer_id,reviewer)
+);
+CREATE INDEX IF NOT EXISTS idx_judge_eval_run ON judge_evaluations(run_id);
+CREATE INDEX IF NOT EXISTS idx_judge_eval_status ON judge_evaluations(status);
+CREATE INDEX IF NOT EXISTS idx_judge_answer_partition ON judge_answers(partition, question_id);
 CREATE TABLE IF NOT EXISTS rag_benchmark_runs (
     id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -151,6 +213,23 @@ def connect():
                            ("timing_version", "INTEGER")):
             if name not in columns:
                 connection.execute(f"ALTER TABLE rag_benchmark_runs ADD COLUMN {name} {kind}")
+        judge_columns = {row["name"] for row in connection.execute("PRAGMA table_info(judge_runs)")}
+        if "summary_json" not in judge_columns:
+            connection.execute("ALTER TABLE judge_runs ADD COLUMN summary_json TEXT NOT NULL DEFAULT '{}'")
+        evaluation_columns = {row["name"] for row in connection.execute("PRAGMA table_info(judge_evaluations)")}
+        for name, kind in (("partition", "TEXT"), ("evidence_hash", "TEXT"),
+                           ("reference_id", "TEXT"), ("http_status", "INTEGER"),
+                           ("response_excerpt", "TEXT")):
+            if name not in evaluation_columns:
+                connection.execute(f"ALTER TABLE judge_evaluations ADD COLUMN {name} {kind}")
+        reference_columns = {row["name"] for row in connection.execute("PRAGMA table_info(judge_references)")}
+        if "reviewer" not in reference_columns:
+            connection.execute("ALTER TABLE judge_references ADD COLUMN reviewer TEXT NOT NULL DEFAULT ''")
+        answer_columns = {row["name"] for row in connection.execute("PRAGMA table_info(judge_answers)")}
+        for name, kind in (("source_type", "TEXT NOT NULL DEFAULT 'generated'"),
+                           ("fixture_description", "TEXT NOT NULL DEFAULT ''")):
+            if name not in answer_columns:
+                connection.execute(f"ALTER TABLE judge_answers ADD COLUMN {name} {kind}")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_rag_comparison "
                            "ON rag_benchmark_runs(comparison_id, retrieval_mode, reranking)")
         connection.commit()

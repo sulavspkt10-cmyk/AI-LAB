@@ -14,7 +14,7 @@ from retrieval import Hit, SearchResult
 from sparse_retrieval import tokenize
 from query_benchmark import run_query_benchmark
 from rag import answer_question
-from database import (save_rag_benchmarks, get_rag_benchmark_results,
+from database import (save_rag_benchmarks, get_rag_benchmark_results, list_rag_benchmarks,
                       save_query_transformations, load_query_transformations)
 from test_embeddings import fake_model
 import test_vector_store
@@ -38,6 +38,12 @@ class QueryProcessingTests(unittest.TestCase):
                          ("tuition",))
         self.assertEqual(process_query("tuition", "expansion").generated_queries,
                          ("tuition fees",))
+        sentence = process_query("How can I lose weight?", "expansion", max_expansion_terms=2)
+        self.assertEqual(sentence.generated_queries, ("How can I lose weight? loss",))
+        self.assertFalse(sentence.information)
+        unmatched = process_query("How does ERR_50281 work?", "expansion")
+        self.assertEqual(unmatched.generated_queries, ("How does ERR_50281 work?",))
+        self.assertIn("No local expansion terms matched", unmatched.information[0])
         self.assertEqual(process_query("tuition refund", "multi_query", max_queries=2).generated_queries,
                          ("tuition refund", "tuition refund fees"))
 
@@ -57,6 +63,84 @@ class QueryProcessingTests(unittest.TestCase):
         self.assertTrue(failed.fallback)
         self.assertEqual(failed.generated_queries, (query,))
         self.assertEqual(failed.api_request_count, 1)
+
+    def test_llm_expansion_merges_suggestions_independently_of_query_limit(self):
+        question = "How can I lose weight?"
+        response = Mock(answer=json.dumps({"queries": [
+            "How can I lose weight? weight loss",
+            "How can I lose weight? exercise",
+            "How can I lose weight? healthy diet"]}),
+            input_tokens=19, output_tokens=24, total_tokens=43)
+        llm = Mock(return_value=response)
+        for maximum in (3, 5):
+            result = process_query(question, "expansion", "llm", max_queries=maximum,
+                                   max_expansion_terms=2, llm=llm)
+            self.assertEqual(result.generated_queries,
+                             ("How can I lose weight? loss exercise",))
+            self.assertFalse(result.fallback)
+            self.assertEqual((result.api_request_count, result.total_tokens), (1, 43))
+        prompt = llm.call_args.kwargs["system_prompt"]
+        self.assertIn("exactly one complete expanded search query", prompt)
+        self.assertEqual(llm.call_args.kwargs["response_format"], {"type": "json_object"})
+
+    def test_llm_expansion_safeguards_and_fallback(self):
+        question = "How can I fix ERR_50281 in C++?"
+        good = Mock(answer=json.dumps({"queries": [question + " debugging"]}),
+                    input_tokens=1, output_tokens=1, total_tokens=2)
+        self.assertEqual(process_query(question, "expansion", "llm", llm=Mock(return_value=good))
+                         .generated_queries, (question + " debugging",))
+        bad = Mock(answer=json.dumps({"queries": ["How can I fix the error? improvements"]}),
+                   input_tokens=1, output_tokens=1, total_tokens=2)
+        result = process_query(question, "expansion", "llm", llm=Mock(return_value=bad))
+        self.assertTrue(result.fallback)
+        self.assertEqual(result.generated_queries, (question,))
+        malformed = process_query(question, "expansion", "llm",
+                                  llm=Mock(return_value=Mock(answer="not json", input_tokens=None,
+                                                               output_tokens=None, total_tokens=None)))
+        self.assertTrue(malformed.fallback)
+
+    def test_decomposition_collective_coverage_and_standalone_context(self):
+        question = "What is Python and how does it differ from Java?"
+        valid = ["What is Python?", "How does Python differ from Java?"]
+        response = Mock(answer=json.dumps({"queries": valid}), input_tokens=12,
+                        output_tokens=18, total_tokens=30)
+        llm = Mock(return_value=response)
+        result = process_query(question, "decomposition", "llm", max_queries=3, llm=llm)
+        self.assertEqual(result.generated_queries, tuple(valid))
+        self.assertFalse(result.fallback)
+        self.assertEqual((result.api_request_count, result.total_tokens), (1, 30))
+        self.assertIn("comparison subquestion must name both", llm.call_args.kwargs["system_prompt"])
+
+        for missing in (["What is Python?", "How does Python differ?"],
+                        ["What is Python?", "What is Java?"],
+                        ["What is Python?", "How does it differ from Java?"],
+                        ["What is Python?", "How does Python differ from Ruby?"]):
+            with self.subTest(missing=missing):
+                self.assertRaises(ValueError, validate_llm_output,
+                                  json.dumps({"queries": missing}), "decomposition", question, 3)
+
+    def test_decomposition_malformed_and_provider_fallback(self):
+        question = "What is Python and how does it differ from Java?"
+        for raw in ("not json", '{"queries": []}', '{"queries": "Python"}'):
+            with self.subTest(raw=raw):
+                result = process_query(question, "decomposition", "llm",
+                                       llm=Mock(return_value=Mock(answer=raw, input_tokens=None,
+                                                                    output_tokens=None, total_tokens=None)))
+                self.assertTrue(result.fallback)
+                self.assertEqual(result.generated_queries, (question,))
+                self.assertTrue(result.warnings)
+        failed = process_query(question, "decomposition", "llm",
+                               llm=Mock(side_effect=InferenceError("rate limit")))
+        self.assertTrue(failed.fallback)
+        self.assertEqual(failed.generated_queries, (question,))
+
+    def test_rewrite_and_multi_query_keep_per_query_constraints(self):
+        original = "Compare Python and Java in 2025"
+        missing = json.dumps({"queries": ["Compare Python in 2025"]})
+        for strategy in ("rewriting", "multi_query"):
+            with self.subTest(strategy=strategy):
+                self.assertRaises(ValueError, validate_llm_output,
+                                  missing, strategy, original, 2)
 
     def test_fusion_provenance_coverage_and_original_question(self):
         processed = ProcessedQuery("Original question", "decomposition", ("part A", "part B"), "llm")
@@ -94,9 +178,12 @@ class QueryProcessingTests(unittest.TestCase):
                                                      model_loader=lambda: model)
         self.assertEqual(len(runs), 2)
         self.assertEqual(len(runs[0]["results"]), 5)
+        self.assertEqual(runs[0]["config"]["metric_version"], 6)
+        self.assertEqual(runs[0]["config"]["returned_precision_population"], "answerable_nonempty")
         save_rag_benchmarks(runs)
         save_query_transformations(transformations)
         self.assertEqual(get_rag_benchmark_results(runs[0]["id"]), runs[0]["results"])
+        self.assertEqual(list_rag_benchmarks()[0]["config"]["metric_version"], 6)
         self.assertEqual(load_query_transformations(), transformations)
         cached_runs, _ = run_query_benchmark(["original"], smoke=True, mode="sparse",
                                              cached=load_query_transformations(),

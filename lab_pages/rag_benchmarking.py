@@ -5,11 +5,14 @@ import sqlite3
 import streamlit as st
 
 from comparative_benchmark import CONFIGURATIONS, run_configurations
+from context_benchmark import CONFIGURATIONS as CONTEXT_CONFIGURATIONS, run_context_benchmark
 from database import (get_rag_benchmark_results, list_rag_benchmarks, save_rag_benchmarks,
                       load_query_transformations, save_query_transformations)
 from query_processing import STRATEGIES
 from query_benchmark import run_query_benchmark
 from embeddings import EmbeddingError
+from inference import InferenceError
+from model_config import MODELS, DEFAULT_MODEL
 from rag_evaluation import run_benchmark, run_comparison
 from benchmark_datasets import DATASETS
 from reranker import RerankerError
@@ -18,10 +21,29 @@ from vector_store import VectorStoreError
 
 def summary_row(run):
     config, scores = run["config"], run["summary"]
-    if config.get("metric_version") == 5:
+    if config.get("benchmark_family") == "context":
+        return {"Run (UTC)": run["timestamp"], "Dataset": config["dataset"],
+                "Configuration": config["label"], "Mode": config["retrieval_mode"],
+                "Generation": config["generation"], "Precision@K": scores["retrieval_precision"],
+                "Recall@K": scores["retrieval_recall"], "MRR@K": scores["retrieval_mrr"],
+                "Evidence retention": scores["evidence_retention"],
+                "Relevant evidence lost": scores["relevant_evidence_lost"],
+                "Original context tokens (est.)": scores["original_context_tokens"],
+                "Final context tokens (est.)": scores["final_context_tokens"],
+                "Token reduction %": scores["percentage_token_reduction"],
+                "Optimisation (ms)": scores["optimisation_ms"],
+                "End to end (ms)": scores["end_to_end_ms"],
+                "Strict answer match": scores["generation_accuracy"],
+                "Citation validity": scores["citation_validity"],
+                "API requests": scores["api_requests"],
+                "Provider input tokens": scores["provider_input_tokens"],
+                "Provider output tokens": scores["provider_output_tokens"]}
+    if config.get("metric_version", 0) >= 5:
         return {"Run (UTC)": run["timestamp"], "Dataset": config["dataset"],
                 "Configuration": config["query_strategy"], "Mode": config["retrieval_mode"],
                 "Processing": config["transformation_source"],
+                "Returned precision population": config.get("returned_precision_population",
+                                                        "all nonempty questions (historical)"),
                 "Precision@K": scores["precision"], "Recall@K": scores["recall"],
                 "MRR@K": scores["mrr"], "Returned precision": scores["returned_precision"],
                 "Candidate recall": scores["candidate_recall"],
@@ -103,6 +125,37 @@ with st.form("query_processing_benchmark"):
     reuse_transforms = st.checkbox("Reuse saved query transformations")
     run_query = st.form_submit_button("Run query processing benchmark")
 
+with st.form("context_optimisation_benchmark"):
+    st.subheader("Context optimisation benchmark")
+    context_configs = st.multiselect("Context configurations", list(CONTEXT_CONFIGURATIONS),
+                                     default=["baseline", "combined"],
+                                     format_func=lambda key: CONTEXT_CONFIGURATIONS[key][0])
+    context_mode = st.selectbox("Context benchmark retrieval mode", ["dense", "sparse", "hybrid"])
+    context_smoke = st.checkbox("Context smoke test: first three questions", value=True)
+    context_k = st.number_input("Context final K", min_value=1, value=3)
+    context_candidates = st.number_input("Context candidate K", min_value=1, value=8)
+    context_answer_model = st.selectbox("Context benchmark answer model", list(MODELS),
+                                        index=list(MODELS).index(DEFAULT_MODEL),
+                                        format_func=lambda key: MODELS[key]["label"])
+    run_context_only = st.form_submit_button("Run retrieval-only context benchmark")
+    run_context_generation = st.form_submit_button("Run live generation context benchmark")
+    st.caption("The live generation button sends one answer request per configuration and question. "
+               "Retrieval candidates are frozen across configurations for each question. "
+               "Context token counts are UTF-8 byte estimates; provider usage appears only for live generation.")
+
+if run_context_only or run_context_generation:
+    try:
+        with st.spinner("Running controlled context benchmark…"):
+            context_runs = run_context_benchmark(context_configs, dataset=dataset, mode=context_mode,
+                                                 top_k=int(context_k), candidate_k=int(context_candidates),
+                                                 smoke=context_smoke, generation=run_context_generation,
+                                                 explicit_generation=run_context_generation,
+                                                 answer_model=context_answer_model)
+            save_rag_benchmarks(context_runs)
+            st.session_state["rag_inspect"] = context_runs[-1]["id"]
+    except (EmbeddingError, VectorStoreError, InferenceError, ValueError, sqlite3.Error) as error:
+        st.error(str(error))
+
 if run_query:
     try:
         cached = load_query_transformations() if reuse_transforms else None
@@ -162,7 +215,28 @@ selected_config = by_id[selected]["config"]
 with st.expander("Saved configuration"):
     st.json(by_id[selected]["config"])
 rows = get_rag_benchmark_results(selected)
-if selected_config.get("metric_version") == 5:
+if selected_config.get("benchmark_family") == "context":
+    st.dataframe([{"Question": row["question"], "Precision@K": row["retrieval_precision"],
+                   "Recall@K": row["retrieval_recall"], "MRR": row["retrieval_mrr"],
+                   "Evidence retention": row["evidence_retention"],
+                   "Evidence lost": row["relevant_evidence_lost"],
+                   "Original tokens (est.)": row["original_context_tokens"],
+                   "Final tokens (est.)": row["final_context_tokens"],
+                   "Optimisation (ms)": row["optimisation_ms"],
+                   "End to end (ms)": row["end_to_end_ms"],
+                   "API requests": row["api_requests"]} for row in rows], hide_index=True)
+    st.caption("Evidence retention requires the labelled verbatim excerpt to survive in the "
+               "supplied text, including after compression. It may miss valid paraphrased or "
+               "partial evidence. Strict answer match is a literal expected-answer substring "
+               "check, not semantic accuracy. Citation validity checks citation IDs, not factual "
+               "faithfulness; faithfulness remains unevaluated. Retrieval-only runs make no answer "
+               "API requests. End-to-end time is measured retrieval plus optimisation plus generation "
+               "where enabled; model/index setup is excluded. Existing records retain their versions.")
+    for row in rows:
+        with st.expander(row["question"]):
+            st.json(row)
+    st.stop()
+if selected_config.get("metric_version", 0) >= 5:
     st.dataframe([{"Question": row["question"], "Generated queries": row["generated_queries"],
                    "Precision@K": row["precision"], "Returned precision": row["returned_precision"],
                    "Recall@K": row["recall"], "MRR": row["reciprocal_rank"],
@@ -172,6 +246,13 @@ if selected_config.get("metric_version") == 5:
                    "Processing tokens": row["processing_tokens"]} for row in rows], hide_index=True)
     st.caption("Retrieval only. No final answer API calls. Cached transformations report zero live "
                "processing latency and requests; their original creation cost is not included.")
+    if selected_config.get("metric_version") == 5:
+        st.caption("Historical v5 returned precision averages all nonempty questions, including "
+                   "unanswerable questions. Its precision@K averages answerable questions only.")
+    else:
+        st.caption("Returned precision averages answerable questions with at least one final result. "
+                   "It is undefined for an empty final list; unanswerable questions are measured "
+                   "by unsupported retrieval rate.")
     st.stop()
 st.dataframe([{"Question": r["question"], "Precision@K": r["precision"],
                "Returned precision": r.get("returned_precision"),

@@ -16,13 +16,27 @@ from sparse_retrieval import SparseIndex
 from vector_store import database_path, open_store
 
 
+def deduplicate_hits(hits):
+    """Keep the first ranked occurrence of each stable chunk ID."""
+    unique, seen = [], set()
+    for hit in hits:
+        if hit.record_id not in seen:
+            unique.append(hit)
+            seen.add(hit.record_id)
+    return unique
+
+
 def evaluate_rows(rows):
     answerable = [row for row in rows if row["recall"] is not None]
     unsupported = [row for row in rows if row["recall"] is None]
     def avg(values):
         values = list(values)
         return sum(values) / len(values) if values else None
-    returned = [row["returned_precision"] for row in rows if row["returned_precision"] is not None]
+    # Precision summaries cover answerable questions; unsupported retrieval is
+    # measured separately on unanswerable questions. Empty final lists have no
+    # returned-result precision and are excluded from this mean.
+    returned = [row["returned_precision"] for row in answerable
+                if row["returned_precision"] is not None]
     return dict(precision=avg(row["precision"] for row in answerable),
                 returned_precision=avg(returned), returned_precision_denominator=len(returned),
                 recall=avg(row["recall"] for row in answerable),
@@ -89,8 +103,8 @@ def run_query_benchmark(strategies=("original",), *, dataset="aldermere", mode="
                     sparse_hits = sparse.search(query, candidate_k) if sparse else []
                     lists.append(reciprocal_rank_fusion(dense, sparse_hits, limit=candidate_k)
                                  if mode == "hybrid" else dense if mode == "dense" else sparse_hits)
-                candidates = (fuse_ranked_lists(lists, limit=candidate_k)[0] if len(lists) > 1
-                              else lists[0][:candidate_k])
+                candidates = deduplicate_hits(fuse_ranked_lists(lists, limit=candidate_k)[0]
+                                              if len(lists) > 1 else lists[0][:candidate_k])
                 retrieval_ms = (perf_counter() - started) * 1000
                 final = candidates[:top_k]
                 end_to_end_ms = (perf_counter() - total_started) * 1000
@@ -117,7 +131,8 @@ def run_query_benchmark(strategies=("original",), *, dataset="aldermere", mode="
                           smoke=smoke, max_queries=max_queries,
                           max_expansion_terms=max_expansion_terms, comparison_id=comparison_id,
                           transformation_source="cached" if cached is not None else "live",
-                          metric_version=5)
+                          returned_precision_population="answerable_nonempty",
+                          metric_version=6)
             runs.append(dict(id=str(uuid4()), timestamp=datetime.now(timezone.utc).isoformat(),
                              config=config, summary=evaluate_rows(rows), results=rows))
     return runs, transforms

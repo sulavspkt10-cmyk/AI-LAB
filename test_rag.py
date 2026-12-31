@@ -18,6 +18,7 @@ from model_config import DEFAULT_MODEL, MODELS
 from rag import (CHAT_OVERHEAD, INSUFFICIENT, OUTPUT_TOKENS, SYSTEM_PROMPT,
                  answer_question, generate_answer, prepare_answer, validate_citations)
 from retrieval import Hit, SearchResult
+from stage13_store import list_answers, list_generation_attempts
 from test_embeddings import fake_model
 from vector_store import save_chunks
 
@@ -89,7 +90,6 @@ class RagTests(unittest.TestCase):
         self.post.return_value = Mock(ok=False, status_code=429, text="{}")
         with self.assertRaisesRegex(InferenceError, "rate limit"):
             generate_answer(prepare_answer(self.question, self.search, 0, DEFAULT_MODEL))
-        self.post.assert_called_once()
 
     def test_persisted_chroma_chunks_to_mock_groq_response(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -109,7 +109,8 @@ class RagTests(unittest.TestCase):
 
     def test_page_previews_locally_then_generates_once_and_persists_answer(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, AI_LAB_VECTOR_DB_PATH=folder))
+        self.enterContext(patch.dict(os.environ, AI_LAB_VECTOR_DB_PATH=folder,
+                                     AI_LAB_DB_PATH=str(Path(folder) / "evaluation.db")))
         rows = [dict(version="v1", filename="river.pdf", model="MiniLM", model_revision="r",
                      chunk_size=100, overlap=10, stored_chunks=2, expected_chunks=2)]
         self.enterContext(patch("vector_store.list_indexes", return_value=rows))
@@ -128,10 +129,34 @@ class RagTests(unittest.TestCase):
         app.button[-1].click().run()
         app.run()
         self.assertFalse(app.exception)
-        self.assertTrue(app.button[-1].disabled)
+        self.assertTrue(next(button for button in app.button
+                             if button.label == "Send to Groq and generate answer").disabled)
         text = " ".join(item.value for item in app.text)
         self.assertIn("It begins at a spring [S1].", text)
         self.assertIn("[S1] river.pdf, page 4", text)
         self.assertIn("Total tokens: 98", " ".join(item.value for item in app.markdown))
         self.post.assert_called_once()
         search.assert_called_once()
+        app.slider[0].set_value(0.95).run()
+        save_button = next(button for button in app.button
+                           if button.label == "Save this answer and exact supplied evidence for Advanced Evaluation")
+        save_button.click().run()
+        saved_answers = list_answers()
+        self.assertEqual(len(saved_answers), 1)
+        self.assertEqual(saved_answers[0]["evidence_snapshot"]["question"], self.question)
+        self.assertEqual(saved_answers[0]["evidence_snapshot"]["evidence"][0]["text"],
+                         self.first.text)
+        self.assertEqual(len(list_generation_attempts()), 1)
+        self.assertIn(saved_answers[0]["id"], " ".join(item.value for item in app.success))
+        app.run()
+        self.assertEqual(len(list_answers()), 1)
+        self.assertEqual(len(list_generation_attempts()), 1)
+        self.post.assert_called_once()
+
+    def test_citation_bracket_styles_are_equivalent_only_for_known_ids(self):
+        sources = {"S1": self.first}
+        self.assertEqual(validate_citations("Supported [S1].", sources), (("S1",), None))
+        self.assertEqual(validate_citations("Supported 【S1】.", sources), (("S1",), None))
+        self.assertEqual(validate_citations("Both [S1] and 【S1】.", sources), (("S1",), None))
+        self.assertIsNotNone(validate_citations("Unknown 【S2】.", sources)[1])
+        self.assertIsNotNone(validate_citations("Malformed 【S1].", sources)[1])

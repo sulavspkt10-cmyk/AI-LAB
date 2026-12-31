@@ -47,11 +47,16 @@ def save_chunks(chunks: Sequence[DocumentChunk], result: EmbeddingResult, source
     filename = chunks[0].filename
     if any(c.filename != filename or c.chunk_id != i for i, c in enumerate(chunks, 1)):
         raise VectorStoreError("Expected a single document with chunks in their original order.")
+    strategy = chunks[0].strategy
+    if strategy not in ("word", "token") or any(c.strategy != strategy for c in chunks):
+        raise VectorStoreError("All chunks must use one supported chunking strategy.")
     if not 0 <= overlap < chunk_size:
         raise VectorStoreError("Invalid chunk size or overlap.")
     metadata = dict(filename=filename, source_sha256=source_digest, chunk_size=chunk_size,
                     overlap=overlap, model=result.model_name, model_revision=result.model_revision,
                     dimensions=vectors.shape[1], expected_chunks=len(chunks))
+    if strategy == "token":
+        metadata.update(chunking_strategy="token", chunking_version=2)
     identity = json.dumps(metadata, sort_keys=True).encode("utf-8")
     version = sha256(identity).hexdigest()
     with open_store(database_path()) as client:
@@ -68,6 +73,8 @@ def save_chunks(chunks: Sequence[DocumentChunk], result: EmbeddingResult, source
             for chunk in batch:
                 record = dict(metadata, index_version=version, chunk_id=chunk.chunk_id,
                               start_word=chunk.start_word, end_word=chunk.end_word)
+                if chunk.start_char is not None:
+                    record.update(start_char=chunk.start_char, end_char=chunk.end_char)
                 if chunk.page_number is not None:
                     record["page_number"] = chunk.page_number
                 records.append(record)

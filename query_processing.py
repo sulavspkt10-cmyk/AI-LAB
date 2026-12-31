@@ -17,10 +17,15 @@ STRATEGIES = ("original", "normalisation", "rewriting", "expansion", "decomposit
 METHODS = ("rule", "llm")
 EXPANSIONS = {"tuition": ("fees",), "fees": ("tuition",), "dorm": ("housing",),
               "housing": ("residence",), "refund": ("reimbursement",),
-              "latency": ("delay",), "backup": ("snapshot",)}
+              "latency": ("delay",), "backup": ("snapshot",),
+              "lose weight": ("weight loss", "calorie deficit")}
 ANCHOR = re.compile(r"\b(?:\d+(?:\.\d+)*(?:[a-zA-Z]+)?|[A-Z][A-Z0-9_]{2,}|\d{1,3}(?:\.\d{1,3}){3})\b|C\+\+|C#")
 ENTITY = re.compile(r"\b[A-Z][a-z]{2,}\b")
 NEGATION = re.compile(r"\b(?:not|no|never|without|except|exclude|excluding)\b", re.I)
+UNRESOLVED_REFERENCE = re.compile(r"\b(?:it|they|them|this|that|these|those|former|latter)\b", re.I)
+COMPARISON = re.compile(r"\b(?:differ|different|difference|compare|compared|versus|vs)\b", re.I)
+QUERY_FILLER = {"a", "an", "and", "are", "can", "does", "do", "from", "how", "in", "is",
+                "it", "of", "or", "the", "to", "what", "when", "where", "which", "who", "why"}
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,7 @@ class ProcessedQuery:
     api_request_count: int = 0
     warnings: tuple[str, ...] = ()
     fallback: bool = False
+    information: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -86,6 +92,51 @@ def _safe(query, transformed):
             and (not original_terms or bool(original_terms & changed_terms)))
 
 
+def _has_anchor(value: str, anchor: str) -> bool:
+    return bool(re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", value, re.I))
+
+
+def _validate_decomposition(original: str, queries: tuple[str, ...]) -> None:
+    """Require whole-question coverage and context in every standalone subquery."""
+    anchors = _anchors(original)
+    original_terms = set(tokenize(original)) - QUERY_FILLER
+    combined = " ".join(queries)
+    if (any(not _has_anchor(combined, anchor) for anchor in anchors)
+            or not {term.casefold() for term in NEGATION.findall(original)} <= set(tokenize(combined))
+            or (COMPARISON.search(original) and not any(COMPARISON.search(item) for item in queries))):
+        raise ValueError("Decomposition lost an original entity, number or negation.")
+    for item in queries:
+        item_anchors = {anchor for anchor in anchors if _has_anchor(item, anchor)}
+        if (UNRESOLVED_REFERENCE.search(item)
+                or not (set(tokenize(item)) & original_terms)
+                or (anchors and not item_anchors)
+                or (COMPARISON.search(item) and len(anchors) >= 2 and len(item_anchors) < 2)):
+            raise ValueError("A decomposed subquery lacks independent context.")
+        if any(anchor not in anchors for anchor in _anchors(item)):
+            raise ValueError("A decomposed subquery introduced an unsupported entity or number.")
+
+
+def _local_expansion(query: str, maximum: int) -> tuple[str, tuple[str, ...]]:
+    """Match whole dictionary terms or phrases anywhere in a sentence."""
+    words = tokenize(query)
+    present = set(words)
+    additions = []
+    matched = False
+    for key, alternatives in EXPANSIONS.items():
+        match = tokenize(key)
+        if not any(words[i:i + len(match)] == match for i in range(len(words) - len(match) + 1)):
+            continue
+        matched = True
+        for alternative in alternatives:
+            novel = [term for term in tokenize(alternative) if term not in present and term not in additions]
+            if novel and len(additions) + len(novel) <= maximum:
+                additions.extend(novel)
+    if not additions:
+        return query, (("No local expansion terms matched this question." if not matched
+                        else "No expansion terms were added within the configured term limit."),)
+    return query + " " + " ".join(additions), ()
+
+
 def validate_llm_output(text: str, strategy: str, original: str, maximum: int,
                         max_expansion_terms: int | None = None) -> tuple[str, ...]:
     """Require a JSON object with a query list and reject obvious intent loss."""
@@ -95,16 +146,32 @@ def validate_llm_output(text: str, strategy: str, original: str, maximum: int,
         raise ValueError("Processing response was not valid JSON.") from error
     if not isinstance(data, dict) or set(data) != {"queries"} or not isinstance(data["queries"], list):
         raise ValueError("Processing response must contain only a queries array.")
-    if len(data["queries"]) > maximum:
+    if len(data["queries"]) > (10 if strategy == "expansion" else maximum):
         raise ValueError("Processing response exceeded the query limit.")
-    queries = _unique(data["queries"], maximum)
-    if not queries or any(not _safe(original, item) for item in queries):
-        raise ValueError("Processing response was empty or lost an original constraint.")
+    queries = _unique(data["queries"], 10 if strategy == "expansion" else maximum)
+    if not queries:
+        raise ValueError("Processing response contained no usable queries.")
+    if strategy == "decomposition":
+        _validate_decomposition(original, queries)
+        return queries
+    if strategy in ("rewriting", "multi_query") and any(not _safe(original, item) for item in queries):
+        raise ValueError("Processing response lost an original constraint.")
+    if strategy == "expansion" and any(not _safe(original, item) for item in queries):
+        raise ValueError("Expansion lost an original constraint.")
     if strategy == "expansion" and any(not set(tokenize(original)) <= set(tokenize(item)) for item in queries):
         raise ValueError("Expansion must retain all original query terms.")
-    if strategy == "expansion" and max_expansion_terms is not None and any(
-            len(set(tokenize(item)) - set(tokenize(original))) > max_expansion_terms for item in queries):
-        raise ValueError("Expansion exceeded the term limit.")
+    if strategy == "expansion":
+        original_terms = set(tokenize(original))
+        additions = []
+        for item in queries:
+            novel = [term for term in tokenize(item) if term not in original_terms and term not in additions]
+            if max_expansion_terms is not None and len(novel) > max_expansion_terms:
+                raise ValueError("Expansion exceeded the term limit.")
+            additions.extend(novel[:max(0, (max_expansion_terms or 0) - len(additions))]
+                             if max_expansion_terms is not None else novel)
+        if not additions:
+            raise ValueError("Expansion returned no additional search terms.")
+        return (original + " " + " ".join(additions),)
     return queries
 
 
@@ -120,6 +187,7 @@ def process_query(query: str, strategy: str = "original", method: str = "rule", 
     base = normalize(original, lowercase=lowercase)
     queries = (original,)
     warning = None
+    information = ()
     response = None
     requests = 0
     if strategy == "normalisation":
@@ -129,13 +197,8 @@ def process_query(query: str, strategy: str = "original", method: str = "rule", 
         if not _safe(original, queries[0]):
             queries = (original,)
     elif strategy == "expansion" and method == "rule":
-        additions = []
-        for term in tokenize(base):
-            for extra in EXPANSIONS.get(term, ()):
-                if extra not in tokenize(base) and extra not in additions:
-                    additions.append(extra)
-        selected_terms = additions[:max_expansion_terms]
-        queries = (base + (" " + " ".join(selected_terms) if selected_terms else ""),)
+        expanded, information = _local_expansion(base, max_expansion_terms)
+        queries = (expanded,)
     elif strategy == "multi_query" and method == "rule":
         variants = [original]
         for term in tokenize(base):
@@ -150,8 +213,13 @@ def process_query(query: str, strategy: str = "original", method: str = "rule", 
                             "not answers. Preserve intent, entities, identifiers, numbers, units, negation and "
                             "constraints. Do not add unsupported facts. ")
             instructions += {"rewriting": "Return one clearer search query.",
-                             "expansion": f"Add at most {max_expansion_terms} closely relevant terms while retaining every original term.",
-                             "decomposition": f"Split into at most {max_queries} standalone subquestions with their relevant context.",
+                             "expansion": (f"Return exactly one complete expanded search query in the queries array. "
+                                           f"Include the original question verbatim and add at most {max_expansion_terms} "
+                                           "closely relevant search terms. Do not return a list of synonyms or alternatives."),
+                             "decomposition": (f"Split into at most {max_queries} standalone subquestions. "
+                                               "Each must name its subject instead of using an unresolved pronoun. "
+                                               "Together they must cover every entity, number, negation and requested part. "
+                                               "A comparison subquestion must name both things being compared."),
                              "multi_query": f"Return at most {max_queries - 1} alternate phrasings of the same intent."}[strategy]
             try:
                 requests = 1
@@ -170,7 +238,7 @@ def process_query(query: str, strategy: str = "original", method: str = "rule", 
                           perf_counter() - started, response.input_tokens if response else None,
                           response.output_tokens if response else None,
                           response.total_tokens if response else None, requests,
-                          (warning,) if warning else (), bool(warning))
+                          (warning,) if warning else (), bool(warning), information)
 
 
 def retrieve_processed(processed: ProcessedQuery, *, mode="dense", dense_k=5, sparse_k=5,
